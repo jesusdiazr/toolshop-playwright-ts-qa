@@ -7,11 +7,11 @@ Coverage is prioritized by user impact and likelihood of breaking:
 
 | Priority | Feature Area | Risk if Broken | Automated Coverage | Target Layer |
 | --- | --- | --- | --- | --- |
-| **P0** | Cart & Price Calculations | Customers charged wrong totals; UI and API prices out of sync | Multi-item quantity updates, line subtotals, and cart total compared against `GET /products` | UI + API |
-| **P0** | Product Search & Catalog | Customers cannot find items or see stale results | Keyword search compared against the search API + empty-state check | UI + API |
-| **P0** | Authentication & Access Control | Valid users blocked from logging in; private invoices exposed | Fresh API-registered user login, wrong-password error check, HTTP 401 guard | UI + API |
+| **P0** | Cart & Price Calculations | Customers charged wrong totals; UI and API prices out of sync | Two products added from the product page (one with quantity 2); line subtotals and cart total compared against `GET /products` | UI + API |
+| **P0** | Product Search & Catalog | Customers cannot find items or see stale results | UI product names compared with the search API response + empty-state check | UI + API |
+| **P0** | Authentication & Access Control | Valid users blocked from logging in; private invoices exposed | Fresh API-registered user login, wrong-password error check, HTTP 401 guard, cross-user invoice access checks | UI + API |
 | **P0** | Products API Contract | Storefront breaks on bad payload types or missing pagination | Field type checks, pagination invariants, HTTP 404 on unknown IDs | API |
-| **P1** | Invoices & PDF Downloads | Billing mismatches or broken PDF files | Line-item sum vs. invoice total + `%PDF-` header and file size check | API |
+| **P1** | Invoices & PDF Downloads | Billing mismatches or broken PDF files | Line-item sum vs. invoice total (`invoicelines`) + `%PDF-` header and file size check on a ready PDF | API |
 
 ## 2. Test Data & Isolation Rules
 - **No shared accounts for login/negative flows:** Toolshop locks accounts after 3 failed logins (`HTTP 423`). Auth tests register a fresh user via `POST /users/register` (`src/utils/user.factory.ts`).
