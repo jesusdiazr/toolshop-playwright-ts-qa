@@ -39,6 +39,7 @@ test.describe('Cart calculations @p0', () => {
 
     // Open checkout and verify each row and the final total in integer cents
     await homePage.openCart();
+    await expect(cartPage.cartRows).toHaveCount(2);
     const cartItems = await cartPage.getItems();
     expect(cartItems).toHaveLength(2);
 
@@ -66,7 +67,7 @@ test.describe('Cart calculations @p0', () => {
     expect(secondRow.linePriceCents).toBe(expectedSecondLine);
 
     const expectedGrandTotal = expectedFirstLine + expectedSecondLine;
-    expect(await cartPage.getTotalCents()).toBe(expectedGrandTotal);
+    await expect.poll(() => cartPage.getTotalCents()).toBe(expectedGrandTotal);
     await expect(cartPage.proceedButton).toBeEnabled();
   });
 });

@@ -16,22 +16,18 @@ test.describe('Catalog search @smoke @p0', () => {
       apiPayload.data.length,
       `Expected at least one API result for "${searchTerm}"`
     ).toBeGreaterThan(0);
+    // The UI shows one page of results, so the whole result set must fit on that page
+    expect(apiPayload.total).toBeLessThanOrEqual(apiPayload.per_page);
 
     // Run the same search in the UI
     await homePage.goto();
     await homePage.search(searchTerm);
 
-    // Check that the rendered cards match the API count and keyword
-    const uiNames = await homePage.getProductNames();
-    expect(uiNames.length).toBeGreaterThan(0);
-    expect(uiNames.length).toBe(Math.min(apiPayload.data.length, apiPayload.per_page));
-
-    for (const name of uiNames) {
-      expect(
-        name.toLowerCase(),
-        `Unexpected search result "${name}" for "${searchTerm}"`
-      ).toContain(searchTerm.toLowerCase());
-    }
+    // The UI should show exactly the same products as the API (compared by sorted name)
+    const expectedNames = apiPayload.data.map((p) => p.name.trim()).sort();
+    await expect
+      .poll(async () => (await homePage.getProductNames()).sort())
+      .toEqual(expectedNames);
   });
 
   test('shows an empty state when a search matches no products', async ({
