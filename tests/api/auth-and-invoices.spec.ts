@@ -1,16 +1,44 @@
 import { test, expect } from '@fixtures/test.fixtures';
-import { Invoice, LoginResponse, PaginatedResponse } from '@utils/api.client';
+import {
+  Invoice,
+  LoginResponse,
+  PaginatedResponse,
+  PdfStatus,
+  ToolshopApiClient,
+} from '@utils/api.client';
 import { dollarsToCents } from '@utils/currency';
 
-test.describe('Auth and Invoices API @api @p1', () => {
-  test('GET /invoices returns 401 without a token', async ({
-    apiClient,
-  }) => {
+// Logs in as the seeded demo customer and returns the access token.
+// The shared demo account can get locked (HTTP 423) by other traffic, so we skip in that case.
+async function loginAsDemoCustomer(apiClient: ToolshopApiClient): Promise<string> {
+  const email = process.env.DEMO_USER_EMAIL ?? 'customer@practicesoftwaretesting.com';
+  const password = process.env.DEMO_USER_PASSWORD ?? 'welcome01';
+
+  const loginResp = await apiClient.login(email, password);
+  test.skip(
+    loginResp.status() === 423,
+    `Shared demo account (${email}) is temporarily locked (HTTP 423) on the public instance.`
+  );
+  expect(loginResp.status()).toBe(200);
+
+  const { access_token } = (await loginResp.json()) as LoginResponse;
+  return access_token;
+}
+
+async function getDemoInvoices(apiClient: ToolshopApiClient, token: string): Promise<Invoice[]> {
+  const listResp = await apiClient.getInvoices(token);
+  expect(listResp.status()).toBe(200);
+  const list = (await listResp.json()) as PaginatedResponse<Invoice>;
+  return list.data;
+}
+
+test.describe('Auth and Invoices API @api', () => {
+  test('GET /invoices returns 401 without a token @p0', async ({ apiClient }) => {
     const response = await apiClient.getInvoices();
     expect(response.status()).toBe(401);
   });
 
-  test('new user can log in for a JWT and read their empty invoice list', async ({
+  test('new user can log in for a JWT and read their empty invoice list @p0', async ({
     apiClient,
     disposableUser,
   }) => {
@@ -31,63 +59,98 @@ test.describe('Auth and Invoices API @api @p1', () => {
     expect(invoices.data).toHaveLength(0);
   });
 
-  test('seeded customer invoice totals match line items and return a valid PDF', async ({
-    apiClient,
-  }) => {
-    const email = process.env.DEMO_USER_EMAIL ?? 'customer@practicesoftwaretesting.com';
-    const password = process.env.DEMO_USER_PASSWORD ?? 'welcome01';
+  test('invoice line items add up to the invoice total @p1', async ({ apiClient }) => {
+    const token = await loginAsDemoCustomer(apiClient);
+    const invoices = await getDemoInvoices(apiClient, token);
+    const sampleInvoice = invoices.find((inv) => inv.total > 0);
+    if (!sampleInvoice) {
+      test.skip(true, 'No non-zero seeded invoices found on the public instance.');
+      return;
+    }
 
-    const loginResp = await apiClient.login(email, password);
-
-    // Public demo accounts are shared and can get locked (HTTP 423) by other traffic.
-    // Skip explicitly instead of hiding the issue as a pass.
-    test.skip(
-      loginResp.status() === 423,
-      `Shared demo account (${email}) is temporarily locked (HTTP 423) on the public instance.`
-    );
-    expect(loginResp.status()).toBe(200);
-
-    const { access_token } = (await loginResp.json()) as LoginResponse;
-    const listResp = await apiClient.getInvoices(access_token);
-    expect(listResp.status()).toBe(200);
-
-    const invoiceList = (await listResp.json()) as PaginatedResponse<Invoice>;
-    const sampleInvoice = invoiceList.data.find((inv) => inv.total > 0);
-    test.skip(
-      !sampleInvoice,
-      'No non-zero seeded invoices found on the public instance after reset.'
-    );
-
-    // Check that invoice line items add up to the stored total
-    const detailResp = await apiClient.getInvoiceById(sampleInvoice!.id, access_token);
+    const detailResp = await apiClient.getInvoiceById(sampleInvoice.id, token);
     expect(detailResp.status()).toBe(200);
     const detail = (await detailResp.json()) as Invoice;
 
-    expect(detail.invoice_number).toBeTruthy();
-    expect(detail.total).toBeGreaterThan(0);
+    // The API returns line items as `invoicelines`
+    const lines = detail.invoicelines ?? [];
+    expect(lines.length, `Invoice ${detail.invoice_number} should have line items`).toBeGreaterThan(0);
 
-    if (detail.invoice_items && detail.invoice_items.length > 0) {
-      const computedSumCents = detail.invoice_items.reduce(
-        (acc, item) => acc + dollarsToCents(item.unit_price) * item.quantity,
-        0
-      );
-      expect(
-        computedSumCents,
-        `Invoice ${detail.invoice_number} line items should add up to the invoice total`
-      ).toBe(dollarsToCents(detail.total));
-    }
-
-    // Check that the downloaded PDF has a valid %PDF- header and non-empty body
-    const pdfResp = await apiClient.downloadInvoicePdf(detail.invoice_number, access_token);
-    test.skip(
-      pdfResp.status() === 503,
-      'Invoice PDF worker is temporarily unavailable on the public sandbox (HTTP 503).'
+    const computedSumCents = lines.reduce(
+      (sum, line) => sum + dollarsToCents(line.unit_price) * line.quantity,
+      0
     );
+    expect(
+      computedSumCents,
+      `Invoice ${detail.invoice_number} line items should add up to the invoice total`
+    ).toBe(dollarsToCents(detail.total));
+  });
+
+  test('a ready invoice PDF downloads as a valid PDF file @p1', async ({ apiClient }) => {
+    const token = await loginAsDemoCustomer(apiClient);
+    const invoices = await getDemoInvoices(apiClient, token);
+
+    // The sandbox wipes and regenerates PDFs on a schedule, so look for an invoice whose PDF is ready
+    let readyInvoiceNumber = '';
+    for (const invoice of invoices) {
+      const statusResp = await apiClient.getInvoicePdfStatus(invoice.invoice_number, token);
+      if (statusResp.status() !== 200) {
+        continue;
+      }
+      const { status } = (await statusResp.json()) as PdfStatus;
+      if (status === 'COMPLETED') {
+        readyInvoiceNumber = invoice.invoice_number;
+        break;
+      }
+    }
+    test.skip(
+      readyInvoiceNumber === '',
+      'None of the seeded invoices has a generated PDF yet (sandbox regenerates them on a schedule).'
+    );
+
+    const pdfResp = await apiClient.downloadInvoicePdf(readyInvoiceNumber, token);
     expect(pdfResp.status()).toBe(200);
     expect(pdfResp.headers()['content-type']).toContain('application/pdf');
 
     const pdfBuffer = await pdfResp.body();
     expect(pdfBuffer.byteLength).toBeGreaterThan(500);
     expect(pdfBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  });
+
+  test("another user cannot read a customer's invoice details @p0", async ({
+    apiClient,
+    disposableUser,
+  }) => {
+    const customerToken = await loginAsDemoCustomer(apiClient);
+    const customerInvoices = await getDemoInvoices(apiClient, customerToken);
+    test.skip(customerInvoices.length === 0, 'No seeded invoices found on the public instance.');
+
+    const otherLogin = await apiClient.login(disposableUser.email, disposableUser.password);
+    const { access_token: otherToken } = (await otherLogin.json()) as LoginResponse;
+
+    const response = await apiClient.getInvoiceById(customerInvoices[0].id, otherToken);
+    expect([403, 404]).toContain(response.status());
+  });
+
+  // Known defect found on the live site: the PDF endpoint does not check who owns the invoice.
+  // test.fail() makes this test pass while the bug exists and fail once it is fixed (so we notice).
+  test("another user cannot download a customer's invoice PDF (known defect) @p0", async ({
+    apiClient,
+    disposableUser,
+  }) => {
+    test.fail(true, 'Known defect: any logged-in user can download any invoice PDF (HTTP 200).');
+
+    const customerToken = await loginAsDemoCustomer(apiClient);
+    const customerInvoices = await getDemoInvoices(apiClient, customerToken);
+    test.skip(customerInvoices.length === 0, 'No seeded invoices found on the public instance.');
+
+    const otherLogin = await apiClient.login(disposableUser.email, disposableUser.password);
+    const { access_token: otherToken } = (await otherLogin.json()) as LoginResponse;
+
+    const response = await apiClient.downloadInvoicePdf(
+      customerInvoices[0].invoice_number,
+      otherToken
+    );
+    expect([403, 404]).toContain(response.status());
   });
 });

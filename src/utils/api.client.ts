@@ -25,11 +25,15 @@ export interface LoginResponse {
   expires_in: number;
 }
 
-export interface InvoiceItem {
+export interface InvoiceLine {
   id: string;
   product_id: string;
   unit_price: number;
   quantity: number;
+}
+
+export interface PdfStatus {
+  status: string;
 }
 
 export interface Invoice {
@@ -37,7 +41,7 @@ export interface Invoice {
   invoice_number: string;
   invoice_date: string;
   total: number;
-  invoice_items?: InvoiceItem[];
+  invoicelines?: InvoiceLine[];
 }
 
 export class ToolshopApiClient {
@@ -94,6 +98,15 @@ export class ToolshopApiClient {
   async getInvoiceById(invoiceId: string, accessToken: string): Promise<APIResponse> {
     return this.request.get(
       `${this.apiUrl}/invoices/${encodeURIComponent(invoiceId)}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+  }
+
+  async getInvoicePdfStatus(invoiceNumber: string, accessToken: string): Promise<APIResponse> {
+    return this.request.get(
+      `${this.apiUrl}/invoices/${encodeURIComponent(invoiceNumber)}/download-pdf-status`,
       {
         headers: { Authorization: `Bearer ${accessToken}` },
       }
