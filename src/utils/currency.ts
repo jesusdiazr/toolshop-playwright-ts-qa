@@ -17,8 +17,3 @@ export function dollarsToCents(amount: number): number {
   }
   return Math.round(amount * 100);
 }
-
-// Format integer cents back to a two-decimal string (e.g. 2830 -> "28.30").
-export function formatCents(cents: number): string {
-  return (cents / 100).toFixed(2);
-}

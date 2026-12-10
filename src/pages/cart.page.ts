@@ -13,15 +13,10 @@ export class CartPage {
   readonly cartTotal: Locator;
   readonly proceedButton: Locator;
 
-  constructor(private readonly page: Page) {
+  constructor(page: Page) {
     this.cartRows = page.locator('tbody tr');
     this.cartTotal = page.getByTestId('cart-total');
     this.proceedButton = page.getByTestId('proceed-1');
-  }
-
-  async goto(): Promise<void> {
-    await this.page.goto('/checkout', { waitUntil: 'domcontentloaded' });
-    await expect(this.cartTotal).toBeVisible();
   }
 
   async getItems(): Promise<CartItem[]> {

@@ -8,7 +8,6 @@ export class ProductPage {
   readonly increaseQuantityButton: Locator;
   readonly addToCartButton: Locator;
   readonly cartQuantityBadge: Locator;
-  readonly toastAlert: Locator;
 
   constructor(private readonly page: Page) {
     this.productName = page.getByTestId('product-name');
@@ -17,7 +16,6 @@ export class ProductPage {
     this.increaseQuantityButton = page.getByTestId('increase-quantity');
     this.addToCartButton = page.getByTestId('add-to-cart');
     this.cartQuantityBadge = page.getByTestId('cart-quantity');
-    this.toastAlert = page.getByRole('alert');
   }
 
   async goto(productId: string): Promise<void> {
