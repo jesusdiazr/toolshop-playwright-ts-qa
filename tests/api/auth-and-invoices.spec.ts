@@ -132,14 +132,10 @@ test.describe('Auth and Invoices API @api', () => {
     expect([403, 404]).toContain(response.status());
   });
 
-  // Known defect found on the live site: the PDF endpoint does not check who owns the invoice.
-  // test.fail() makes this test pass while the bug exists and fail once it is fixed (so we notice).
-  test("another user cannot download a customer's invoice PDF (known defect) @p0", async ({
+  test("another user cannot download a customer's invoice PDF @p0", async ({
     apiClient,
     disposableUser,
   }) => {
-    test.fail(true, 'Known defect: any logged-in user can download any invoice PDF (HTTP 200).');
-
     const customerToken = await loginAsDemoCustomer(apiClient);
     const customerInvoices = await getDemoInvoices(apiClient, customerToken);
     test.skip(customerInvoices.length === 0, 'No seeded invoices found on the public instance.');
