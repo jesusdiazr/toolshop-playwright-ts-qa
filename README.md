@@ -109,7 +109,7 @@ GitHub Actions runs against Toolshop's official `sprint5` Docker stack instead o
 2. **No `networkidle` or `waitForTimeout`:** Toolshop keeps background requests open, so tests load with `domcontentloaded` and sync on `waitForResponse()`, URL changes, `expect.poll()`, and visible elements.
 3. **Isolated test users:** Shared demo accounts lock after 3 bad logins (`HTTP 423`). Creating a fresh user through the API (`createTestUser`) keeps auth tests independent.
 4. **Integer-cent math:** Prices are converted to integer cents (`src/utils/currency.ts`) before comparing totals, avoiding floating-point rounding bugs.
-5. **Skips only for outside causes:** Public-site tests may skip when the shared demo account is locked (`HTTP 423`) or no generated PDF exists. Docker CI seeds its own account and processes the invoice queue before tests, so these conditions should not skip there.
+5. **Skips only for outside causes:** Public-site invoice tests may skip when the shared demo account is locked (`HTTP 423`), no seeded invoices exist, or no generated PDF exists. Docker CI seeds its own account and processes the invoice queue before tests, so these conditions should not skip there.
 
 ## AI-Assisted Authoring & Human Review Log
 AI tools helped scaffold the project and write tests. The bugs below were found by running the suite against the live app (and one by an external code review), then fixed:

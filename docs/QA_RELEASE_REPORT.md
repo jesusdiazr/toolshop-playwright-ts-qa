@@ -40,7 +40,7 @@ The local clean-target run on `2026-12-10` completed with 18 passed, 0 failed, a
 
 ## 3. Known Risks & Next Steps
 
-- Public-site invoice PDF tests can skip with a clear reason if there is no `COMPLETED` PDF available; the Docker CI path generates invoices and drains the queue before tests, and the verified CI run has 0 skipped tests.
+- Public-site invoice tests can skip with a clear reason if the shared demo account is locked, no invoices are seeded, or no `COMPLETED` PDF is available; Docker CI seeds the stack and drains the queue before tests, and the verified CI run has 0 skipped tests.
 - Public shared demo-account lockouts (`HTTP 423`) remain external test-data noise; Docker CI uses its own seeded stack.
 - The PDF horizontal IDOR remains a P0 application defect. The test will fail unexpectedly when the endpoint is fixed, prompting removal of its `test.fail()` annotation.
 - Next steps: remediate the invoice PDF ownership check, add a cart edit/remove test, and add a checkout-to-invoice flow.
