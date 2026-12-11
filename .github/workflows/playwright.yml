@@ -32,6 +32,11 @@ jobs:
       - name: Install Playwright browsers (Chromium & WebKit)
         run: npx playwright install --with-deps chromium webkit
 
+      - name: Set up QEMU for ARM64 Toolshop images
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Start Toolshop (Docker)
         env:
           SPRINT: sprint5
