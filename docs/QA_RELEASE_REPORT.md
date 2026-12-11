@@ -1,49 +1,46 @@
 # Post-Release QA Report
 
-- **Release / Target Environment:** `https://practicesoftwaretesting.com` (v2.5) & `https://api.practicesoftwaretesting.com` (clean target); defect-discovery pass run against `https://with-bugs.practicesoftwaretesting.com` & `https://api-with-bugs.practicesoftwaretesting.com`
-- **Test Date:** `2026-12-10`
+- **Target Environments:** Public clean site (`https://practicesoftwaretesting.com` and `https://api.practicesoftwaretesting.com`); defect-discovery site (`https://with-bugs.practicesoftwaretesting.com` and `https://api-with-bugs.practicesoftwaretesting.com`); GitHub Actions Docker CI using the official Toolshop `sprint5` stack.
+- **Test Dates:** `2026-12-10` local clean and `with-bugs` runs; `2026-12-11` Docker-backed GitHub Actions CI.
 - **Executed By:** Jesús
 - **Browsers / Layers Covered:** Desktop Chromium, Desktop WebKit (Safari), REST API (`APIRequestContext`)
 
-## 1. Execution Summary (Clean Target, `npm test`, 40.6s, local run)
+## 1. Execution Summary
 
-| Project | Total | Passed | Failed | Skipped | Notes |
-| --- | --- | --- | --- | --- | --- |
-| `api` | 8 | 8 | 0 | 0 | Products contract, `404` check, `401` guard, JWT login, invoice line items vs total, PDF download, cross-user invoice detail check, and 1 known defect (expected failure, see Triage #5) |
-| `chromium` | 5 | 5 | 0 | 0 | Catalog search parity, empty-state search, multi-item cart math, isolated auth flows |
-| `webkit` | 5 | 5 | 0 | 0 | Same 5 UI tests on Safari's engine |
-| **Total** | **18** | **18** | **0** | **0** | 13 distinct tests; `npm run typecheck` passed with 0 errors |
+The local clean-target run on `2026-12-10` completed with 18 passed, 0 failed, and 0 skipped (API: 8; Chromium: 5; WebKit: 5). The Docker-backed CI run on `2026-12-11` uses seeded local data and processes invoice PDF jobs before tests, so the ready-PDF assertions run instead of skipping.
 
-**Status:** All tests pass locally against the clean target. The first GitHub Actions run failed before these fixes, and I could not read its log without signing in. The CI workflow now uses the `github` reporter so failures show up as public annotations on the run page. I will not call this release-ready until CI is green.
+| Environment | Project | Total | Passed | Failed | Skipped | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Local clean, `npm test` | `api` | 8 | 8 | 0 | 0 | Includes invoice checks and expected-failure coverage for the known PDF authorization defect |
+| Local clean, `npm test` | `chromium` | 5 | 5 | 0 | 0 | Catalog, cart, and authentication |
+| Local clean, `npm test` | `webkit` | 5 | 5 | 0 | 0 | Same UI coverage on Safari's engine |
+| Docker CI, `sprint5` | `api` | 8 | 8 | 0 | 0 | Ready PDF download runs; IDOR check is an expected failure |
+| Docker CI, `sprint5` | `chromium` | 5 | 5 | 0 | 0 | Catalog, cart, and authentication |
+| Docker CI, `sprint5` | `webkit` | 5 | 5 | 0 | 0 | Same UI coverage on Safari's engine |
+| **Docker CI total** |  | **18** | **18** | **0** | **0** | `npm run typecheck` passes with 0 errors; workflow is green |
 
-**Caveat:** The first version of the invoice math check never ran (it read `invoice_items` but the API returns `invoicelines`). That is fixed and now verified against all 15 seeded invoices.
+**Release Recommendation:** **Go (CI Green)** for the QA automation suite. The separate P0 horizontal IDOR remains a product defect and should be remediated before releasing the affected Toolshop application.
+
+**CI evidence:** [Playwright QA Suite verification run](https://github.com/jesusdiazr/toolshop-playwright-ts-qa/actions/runs/48845694395) on `main`. PDF readiness is checked through the API and logged as `status: COMPLETED`; missing PDFs cannot make the cross-user authorization test pass on a `404`.
 
 ## 2. Failure Triage Log (Product Bug vs. Test/Env Issue)
 
-Examples of how failures were investigated and classified before filing bugs:
-
 | Incident | Observed Failure | Classification | Root Cause & Action Taken |
 | --- | --- | --- | --- |
-| **Triage #1** | Login test failed with `HTTP 423 Account Locked` on shared `customer@practicesoftwaretesting.com` | **Test Data / Env Issue** (Not a product bug) | Shared public demo account hit the 3-attempt lockout from external traffic. Replaced shared account with a per-test API user factory (`POST /users/register`) in `src/fixtures/test.fixtures.ts`. |
+| **Triage #1** | Login test failed with `HTTP 423 Account Locked` on shared `customer@practicesoftwaretesting.com` | **Test Data / Env Issue** (Not a product bug) | Shared public demo account hit the 3-attempt lockout from external traffic. Auth-flow tests use per-test API users from `src/fixtures/test.fixtures.ts`; invoice checks use the seeded demo customer and skip only when the public account is locked. |
 | **Triage #2** | Search tests timed out at 15s waiting for `GET /products/search`; cart test read qty `2` instead of `1` for `"Pliers"`; invoice PDF download returned `404` | **Test Code Issues** (Sync, row-matching, and API param bugs) | Trace and OpenAPI inspection showed: (1) Toolshop v2.5 sends HTTP `QUERY` for `/products/search`, (2) `.includes("Pliers")` matched `"Combination Pliers"` first, and (3) `/invoices/{invoice_number}/download-pdf` takes `invoice_number` rather than `id`. Fixed all three. |
 | **Triage #3** | On `with-bugs`, searching for `non-existent-sku-xyz-99999` failed `expect(homePage.productCards).toHaveCount(0)` on both Chromium and WebKit (Received: `3`) | **Real Product Defect** (UI / Search logic) | **Repro:** Open `https://with-bugs.practicesoftwaretesting.com` and search `non-existent-sku-xyz-99999`. **Expected:** `0` product cards and visible empty-state message (`data-test="no-results"`). **Actual:** Page shows `"3 products found for 'non-existent-sku-xyz-99999'"` and renders 3 unrelated items (`Pliers`, `Slip Joint Pliers` with a broken image, and `Mini Screwdriver`). **Evidence:** [with-bugs-empty-search.png](evidence/with-bugs-empty-search.png). |
 | **Triage #4** | On `api-with-bugs`, `GET /invoices` without an `Authorization` header failed `expect(response.status()).toBe(401)` (Received: `200`) | **Real Product Defect** (P0 API Security / Broken Access Control) | **Repro:** `curl -i https://api-with-bugs.practicesoftwaretesting.com/invoices`. **Expected:** `HTTP 401 Unauthorized`. **Actual:** Returned `HTTP 200 OK`, exposing protected invoice data without authentication. |
+| **Triage #5** | With a real `COMPLETED` invoice PDF, another authenticated customer downloaded it from `GET /invoices/{invoice_number}/download-pdf` with HTTP `200` | **Real Product Defect** (P0 horizontal IDOR / broken object-level authorization) | The invoice-detail route checks ownership, but the PDF download route does not. The test first finds a `COMPLETED` PDF, then makes the cross-user request and strictly asserts `[403, 404]`; `test.fail(true, ...)` marks the currently observed HTTP `200` as a known expected failure, so this cannot pass on a missing file's `404`. The same defect was confirmed in Docker `sprint5` and on the public API. |
+| **Triage #6** | Initial GitHub Actions UI tests (`auth-flows` and `cart-calculations` on Chromium and WebKit) encountered Cloudflare's “Performing security verification” interstitial on runner datacenter IPs | **CI Environment Issue** | The public demo endpoints challenge GitHub-hosted runner traffic and shared demo accounts can be locked by unrelated traffic. Resolved by running the official `sprint5` Docker stack in Actions with Node 24, QEMU for ARM64 images, a MariaDB readiness check, `migrate:fresh --seed`, `invoice:generate`, and `queue:work --stop-when-empty`. |
 
 ### Visual Evidence (Triage #3)
+
 ![Empty-state search bug on with-bugs showing 3 unrelated products](evidence/with-bugs-empty-search.png)
-
-| Incident | Observed Failure | Classification | Root Cause & Action Taken |
-| --- | --- | --- | --- |
-| **Triage #5** | On the **clean** site, a freshly registered user could download another customer's invoice PDF: `GET /invoices/INV-20260000043/download-pdf` with the other user's token returned `200`, `application/pdf`, valid `%PDF-` header | **Likely Real Product Defect** (Broken access control, needs confirmation with the maintainers) | `GET /invoices/{id}` correctly returns `404` for a non-owner, and no token returns `401`, so only the PDF route skips the ownership check. Covered by an expected-failure test (`test.fail`) that will start failing once the bug is fixed. |
-| **Triage #6** | Test run on the CI runner failed in the test step (log not readable without signing in) | **Unknown** | Switched CI to the `github` reporter so the next failure is readable from the run page, and split the invoice math and PDF checks so one cannot hide the other. |
-
-### Other things noticed on `with-bugs` (not yet turned into tests)
-- UI text typos in the screenshot: "Sorth" instead of "Sort", "Serch" instead of "Search", "Contakt" instead of "Contact", plus broken logo and search icon images.
-- `GET /products` returns numeric `id` values where the clean API returns strings.
-- `POST /users/register` returned `422` for the same payload that works on the clean API (it asked for a flat `address` string, `city` and `country`). This may be a deliberate contract change, so it needs checking before calling it a bug.
 
 ## 3. Known Risks & Next Steps
 
-- Invoice PDFs on the public sandbox are wiped and regenerated on a schedule, so the PDF test looks for an invoice whose PDF status is `COMPLETED` and skips (with a clear reason) only if none is ready. The invoice math check does not depend on PDFs.
-- The shared demo account can be locked by other traffic (`HTTP 423`); affected tests skip with a clear reason.
-- Next steps: add a cart edit/remove test, a checkout-to-invoice flow, and schema validation of API responses (for example Zod) instead of `as` casts.
+- Public-site invoice PDF tests can skip with a clear reason if there is no `COMPLETED` PDF available; the Docker CI path generates invoices and drains the queue before tests, and the verified CI run has 0 skipped tests.
+- Public shared demo-account lockouts (`HTTP 423`) remain external test-data noise; Docker CI uses its own seeded stack.
+- The PDF horizontal IDOR remains a P0 application defect. The test will fail unexpectedly when the endpoint is fixed, prompting removal of its `test.fail()` annotation.
+- Next steps: remediate the invoice PDF ownership check, add a cart edit/remove test, and add a checkout-to-invoice flow.
