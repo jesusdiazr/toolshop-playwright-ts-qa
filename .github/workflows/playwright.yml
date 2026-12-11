@@ -42,25 +42,34 @@ jobs:
 
       - name: Wait for Toolshop API and UI
         run: |
-          echo "Waiting for API on http://localhost:8091/products ..."
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8091/products > /dev/null; then
-              echo "API is ready."
-              break
-            fi
-            sleep 3
-          done
-          curl -sf http://localhost:8091/products > /dev/null
+          cd /tmp/toolshop
 
-          echo "Waiting for UI on http://localhost:4200 ..."
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:4200 > /dev/null; then
-              echo "UI is ready."
-              break
-            fi
-            sleep 3
-          done
-          curl -sf http://localhost:4200 > /dev/null
+          wait_for_url() {
+            local name="$1"
+            local url="$2"
+
+            echo "Waiting for ${name} at ${url} ..."
+            for i in $(seq 1 180); do
+              if curl -fsS "${url}" > /dev/null; then
+                echo "${name} is ready."
+                return 0
+              fi
+
+              if [ "$((i % 30))" -eq 0 ]; then
+                echo "${name} still unavailable after $((i * 2)) seconds."
+                docker compose -f docker-compose.prod.yml ps -a
+              fi
+              sleep 2
+            done
+
+            echo "${name} did not become ready within 6 minutes."
+            docker compose -f docker-compose.prod.yml ps -a
+            docker compose -f docker-compose.prod.yml logs --tail=150
+            return 1
+          }
+
+          wait_for_url "Toolshop API" "http://localhost:8091/products"
+          wait_for_url "Toolshop UI" "http://localhost:4200"
 
       - name: Generate invoice PDFs in Toolshop container
         env:
