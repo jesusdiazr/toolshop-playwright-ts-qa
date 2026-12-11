@@ -45,7 +45,33 @@ jobs:
           cd /tmp/toolshop
           docker compose -f docker-compose.prod.yml up --pull missing -d
 
+      - name: Initialize Toolshop database
+        env:
+          SPRINT: sprint5
+        run: |
+          cd /tmp/toolshop
+
+          echo "Waiting for MariaDB ..."
+          for i in $(seq 1 90); do
+            if docker compose -f docker-compose.prod.yml exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent; then
+              echo "MariaDB is ready."
+              break
+            fi
+            sleep 2
+          done
+
+          if ! docker compose -f docker-compose.prod.yml exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent; then
+            echo "MariaDB did not become ready."
+            docker compose -f docker-compose.prod.yml ps -a
+            docker compose -f docker-compose.prod.yml logs --tail=150 mariadb
+            exit 1
+          fi
+
+          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan migrate:fresh --seed
+
       - name: Wait for Toolshop API and UI
+        env:
+          SPRINT: sprint5
         run: |
           cd /tmp/toolshop
 
