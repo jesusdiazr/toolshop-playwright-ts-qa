@@ -17,7 +17,7 @@ async function loginAsDemoCustomer(apiClient: ToolshopApiClient): Promise<string
   const loginResp = await apiClient.login(email, password);
   test.skip(
     loginResp.status() === 423,
-    `Shared demo account (${email}) is temporarily locked (HTTP 423) on the public instance.`
+    `Shared demo account (${email}) is temporarily locked (HTTP 423) in this environment.`
   );
   expect(loginResp.status()).toBe(200);
 
@@ -45,7 +45,6 @@ async function findReadyInvoiceNumber(
 
     const { status } = (await statusResp.json()) as PdfStatus;
     if (status === 'COMPLETED') {
-      console.info(`Invoice ${invoice.invoice_number} PDF status: COMPLETED`);
       return invoice.invoice_number;
     }
   }
@@ -85,7 +84,7 @@ test.describe('Auth and Invoices API @api', () => {
     const invoices = await getDemoInvoices(apiClient, token);
     const sampleInvoice = invoices.find((inv) => inv.total > 0);
     if (!sampleInvoice) {
-      test.skip(true, 'No non-zero seeded invoices found on the public instance.');
+      test.skip(true, 'No non-zero seeded invoices found in this environment.');
       return;
     }
 
@@ -131,7 +130,7 @@ test.describe('Auth and Invoices API @api', () => {
   }) => {
     const customerToken = await loginAsDemoCustomer(apiClient);
     const customerInvoices = await getDemoInvoices(apiClient, customerToken);
-    test.skip(customerInvoices.length === 0, 'No seeded invoices found on the public instance.');
+    test.skip(customerInvoices.length === 0, 'No seeded invoices found in this environment.');
 
     const otherLogin = await apiClient.login(disposableUser.email, disposableUser.password);
     const { access_token: otherToken } = (await otherLogin.json()) as LoginResponse;

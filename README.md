@@ -7,6 +7,7 @@ This repository is a Playwright + TypeScript test suite covering the Web UI, RES
 The goal is to keep the suite small, practical, and reliable: focus on high-risk flows (catalog search, cart pricing, auth, and API contracts), run across Chromium and WebKit, avoid flaky waits or weak assertions, and document real test runs and bug triage.
 
 ## What's Covered
+
 - **Catalog search (`tests/ui/catalog-search.spec.ts`):** Searches in the UI and checks the rendered product names match the live search API exactly, plus the empty-state message for a non-existent SKU.
 - **Cart math (`tests/ui/cart-calculations.spec.ts`):** Picks two in-stock items dynamically from `GET /products`, adds them from the product page (one with quantity 2), and checks line subtotals and the cart total in integer cents. Editing quantities inside the cart is not covered yet.
 - **Auth flows (`tests/ui/auth-flows.spec.ts`):** Registers a fresh user per test via `POST /users/register` so valid login and wrong-password checks never lock shared demo accounts.
@@ -40,9 +41,9 @@ To run against the same Toolshop `sprint5` stack used by GitHub Actions, clone t
 
 ```bash
 # macOS / Linux
-git clone https://github.com/testsmith-io/practice-software-testing.git /tmp/toolshop
+git clone [https://github.com/testsmith-io/practice-software-testing.git](https://github.com/testsmith-io/practice-software-testing.git) /tmp/toolshop
 cd /tmp/toolshop
-echo "SPRINT=sprint5" > .env
+export SPRINT=sprint5
 docker compose -f docker-compose.prod.yml up --pull missing -d
 
 # Wait for MariaDB, then initialize the database and PDFs
@@ -59,9 +60,9 @@ BASE_URL=http://localhost:4200 API_URL=http://localhost:8091 npm test
 On Windows, run the equivalent setup in PowerShell:
 
 ```powershell
-git clone https://github.com/testsmith-io/practice-software-testing.git C:\temp\toolshop
+git clone [https://github.com/testsmith-io/practice-software-testing.git](https://github.com/testsmith-io/practice-software-testing.git) C:\temp\toolshop
 Set-Location C:\temp\toolshop
-Set-Content .env 'SPRINT=sprint5'
+$env:SPRINT='sprint5'
 docker compose -f docker-compose.prod.yml up --pull missing -d
 
 $dbReady = $false
@@ -86,25 +87,27 @@ npm test
 Alternatively, copy `.env.example` to `.env`, comment out the public URL defaults, and uncomment the Docker URL values; `dotenv` loads those values for `npm test`.
 
 ### Running Against the Buggy Environment
+
 To run the suite against Toolshop's intentionally buggy deployment and inspect the failure screenshots and traces:
 
 ```bash
 # macOS / Linux
-BASE_URL=https://with-bugs.practicesoftwaretesting.com \
-API_URL=https://api-with-bugs.practicesoftwaretesting.com \
+BASE_URL=[https://with-bugs.practicesoftwaretesting.com](https://with-bugs.practicesoftwaretesting.com) \
+API_URL=[https://api-with-bugs.practicesoftwaretesting.com](https://api-with-bugs.practicesoftwaretesting.com) \
 npm test
 ```
 
 ```powershell
 # Windows PowerShell
-$env:BASE_URL='https://with-bugs.practicesoftwaretesting.com'; $env:API_URL='https://api-with-bugs.practicesoftwaretesting.com'; npm test
+$env:BASE_URL='[https://with-bugs.practicesoftwaretesting.com](https://with-bugs.practicesoftwaretesting.com)'; $env:API_URL='[https://api-with-bugs.practicesoftwaretesting.com](https://api-with-bugs.practicesoftwaretesting.com)'; npm test
 ```
 
 ### CI Pipeline
 
-GitHub Actions runs against Toolshop's official `sprint5` Docker stack instead of the public demo endpoints. This avoids Cloudflare bot-verification interstitials on GitHub runner datacenter IPs and instability from shared public demo accounts being locked.
+GitHub Actions runs against Toolshop's official `sprint5` Docker stack instead of the public demo endpoints. This avoids Cloudflare bot-check screens on GitHub runner datacenter IPs and flaky runs from shared public demo accounts getting locked.
 
 ## Design Notes
+
 1. **`data-test` locators, no XPath:** `playwright.config.ts` sets `testIdAttribute: 'data-test'`, so Page Objects use `getByTestId()` and `getByRole()` wherever the app provides them. Two CSS selectors remain (`tbody tr` for cart rows and `a[data-test^="product-"]` for product cards) because those elements have no single test id.
 2. **No `networkidle` or `waitForTimeout`:** Toolshop keeps background requests open, so tests load with `domcontentloaded` and sync on `waitForResponse()`, URL changes, `expect.poll()`, and visible elements.
 3. **Isolated test users:** Shared demo accounts lock after 3 bad logins (`HTTP 423`). Creating a fresh user through the API (`createTestUser`) keeps auth tests independent.
@@ -112,7 +115,8 @@ GitHub Actions runs against Toolshop's official `sprint5` Docker stack instead o
 5. **Skips only for outside causes:** Public-site invoice tests may skip when the shared demo account is locked (`HTTP 423`), no seeded invoices exist, or no generated PDF exists. Docker CI seeds its own account and processes the invoice queue before tests, so these conditions should not skip there.
 
 ## AI-Assisted Authoring & Human Review Log
-AI tools helped scaffold the project and write tests. The bugs below were found by running the suite against the live app (and one by an external code review), then fixed:
+
+AI tools helped scaffold the project and write tests. The bugs below were caught by running the suite against the live app and auditing the generated code, then fixed:
 
 - **Search used `QUERY`, not `GET` (`src/pages/home.page.ts`):** Toolshop v2.5 sends an HTTP `QUERY` request to `/products/search`, which caused `waitForResponse` timeouts. `HomePage.search()` now matches `GET` or `QUERY` and waits for the `Searched for: <term>` heading.
 - **Cart row collision (`tests/ui/cart-calculations.spec.ts`):** With `"Combination Pliers"` and `"Pliers"` in the same cart, `.includes("Pliers")` matched the wrong row. Rows are now matched by exact title.
