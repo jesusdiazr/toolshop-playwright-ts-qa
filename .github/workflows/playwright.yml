@@ -107,7 +107,8 @@ jobs:
           SPRINT: sprint5
         run: |
           cd /tmp/toolshop
-          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan invoice:generate || true
+          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan invoice:generate
+          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan queue:work --stop-when-empty --tries=1
 
       - name: Run Playwright suite
         env:

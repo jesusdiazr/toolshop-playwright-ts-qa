@@ -32,6 +32,26 @@ async function getDemoInvoices(apiClient: ToolshopApiClient, token: string): Pro
   return list.data;
 }
 
+async function findReadyInvoiceNumber(
+  apiClient: ToolshopApiClient,
+  invoices: Invoice[],
+  token: string
+): Promise<string> {
+  for (const invoice of invoices) {
+    const statusResp = await apiClient.getInvoicePdfStatus(invoice.invoice_number, token);
+    if (statusResp.status() !== 200) {
+      continue;
+    }
+
+    const { status } = (await statusResp.json()) as PdfStatus;
+    if (status === 'COMPLETED') {
+      return invoice.invoice_number;
+    }
+  }
+
+  return '';
+}
+
 test.describe('Auth and Invoices API @api', () => {
   test('GET /invoices returns 401 without a token @p0', async ({ apiClient }) => {
     const response = await apiClient.getInvoices();
@@ -89,23 +109,10 @@ test.describe('Auth and Invoices API @api', () => {
   test('a ready invoice PDF downloads as a valid PDF file @p1', async ({ apiClient }) => {
     const token = await loginAsDemoCustomer(apiClient);
     const invoices = await getDemoInvoices(apiClient, token);
-
-    // The sandbox wipes and regenerates PDFs on a schedule, so look for an invoice whose PDF is ready
-    let readyInvoiceNumber = '';
-    for (const invoice of invoices) {
-      const statusResp = await apiClient.getInvoicePdfStatus(invoice.invoice_number, token);
-      if (statusResp.status() !== 200) {
-        continue;
-      }
-      const { status } = (await statusResp.json()) as PdfStatus;
-      if (status === 'COMPLETED') {
-        readyInvoiceNumber = invoice.invoice_number;
-        break;
-      }
-    }
+    const readyInvoiceNumber = await findReadyInvoiceNumber(apiClient, invoices, token);
     test.skip(
       readyInvoiceNumber === '',
-      'None of the seeded invoices has a generated PDF yet (sandbox regenerates them on a schedule).'
+      'No seeded invoice has a generated PDF yet.'
     );
 
     const pdfResp = await apiClient.downloadInvoicePdf(readyInvoiceNumber, token);
@@ -132,21 +139,35 @@ test.describe('Auth and Invoices API @api', () => {
     expect([403, 404]).toContain(response.status());
   });
 
-  test("another user cannot download a customer's invoice PDF @p0", async ({
+  test("another user cannot download a customer's invoice PDF (known defect on public API) @p0", async ({
     apiClient,
     disposableUser,
   }) => {
     const customerToken = await loginAsDemoCustomer(apiClient);
     const customerInvoices = await getDemoInvoices(apiClient, customerToken);
-    test.skip(customerInvoices.length === 0, 'No seeded invoices found on the public instance.');
+    const readyInvoiceNumber = await findReadyInvoiceNumber(
+      apiClient,
+      customerInvoices,
+      customerToken
+    );
+    test.skip(
+      readyInvoiceNumber === '',
+      'No seeded invoice has a generated PDF; authorization cannot be checked without a real PDF.'
+    );
+    const apiHostname = new URL(
+      process.env.API_URL ?? 'https://api.practicesoftwaretesting.com'
+    ).hostname;
+    if (apiHostname === 'api.practicesoftwaretesting.com') {
+      test.fail(
+        true,
+        'Known defect (horizontal IDOR): any logged-in user can download another customer invoice PDF (HTTP 200).'
+      );
+    }
 
     const otherLogin = await apiClient.login(disposableUser.email, disposableUser.password);
     const { access_token: otherToken } = (await otherLogin.json()) as LoginResponse;
 
-    const response = await apiClient.downloadInvoicePdf(
-      customerInvoices[0].invoice_number,
-      otherToken
-    );
+    const response = await apiClient.downloadInvoicePdf(readyInvoiceNumber, otherToken);
     expect([403, 404]).toContain(response.status());
   });
 });
