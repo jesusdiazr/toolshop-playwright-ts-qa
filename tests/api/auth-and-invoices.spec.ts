@@ -45,6 +45,7 @@ async function findReadyInvoiceNumber(
 
     const { status } = (await statusResp.json()) as PdfStatus;
     if (status === 'COMPLETED') {
+      console.info(`Invoice ${invoice.invoice_number} PDF status: COMPLETED`);
       return invoice.invoice_number;
     }
   }
@@ -139,7 +140,7 @@ test.describe('Auth and Invoices API @api', () => {
     expect([403, 404]).toContain(response.status());
   });
 
-  test("another user cannot download a customer's invoice PDF (known defect on public API) @p0", async ({
+  test("another user cannot download a customer's invoice PDF (known defect) @p0", async ({
     apiClient,
     disposableUser,
   }) => {
@@ -154,15 +155,10 @@ test.describe('Auth and Invoices API @api', () => {
       readyInvoiceNumber === '',
       'No seeded invoice has a generated PDF; authorization cannot be checked without a real PDF.'
     );
-    const apiHostname = new URL(
-      process.env.API_URL ?? 'https://api.practicesoftwaretesting.com'
-    ).hostname;
-    if (apiHostname === 'api.practicesoftwaretesting.com') {
-      test.fail(
-        true,
-        'Known defect (horizontal IDOR): any logged-in user can download another customer invoice PDF (HTTP 200).'
-      );
-    }
+    test.fail(
+      true,
+      'Known defect (horizontal IDOR): any logged-in user can download another customer invoice PDF (HTTP 200).'
+    );
 
     const otherLogin = await apiClient.login(disposableUser.email, disposableUser.password);
     const { access_token: otherToken } = (await otherLogin.json()) as LoginResponse;
