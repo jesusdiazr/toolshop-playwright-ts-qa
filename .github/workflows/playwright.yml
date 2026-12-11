@@ -32,6 +32,11 @@ jobs:
       - name: Install Playwright browsers (Chromium & WebKit)
         run: npx playwright install --with-deps chromium webkit
 
+      - name: Set up QEMU for ARM64 Toolshop images
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Start Toolshop (Docker)
         env:
           SPRINT: sprint5
@@ -40,27 +45,62 @@ jobs:
           cd /tmp/toolshop
           docker compose -f docker-compose.prod.yml up --pull missing -d
 
-      - name: Wait for Toolshop API and UI
+      - name: Initialize Toolshop database
+        env:
+          SPRINT: sprint5
         run: |
-          echo "Waiting for API on http://localhost:8091/products ..."
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8091/products > /dev/null; then
-              echo "API is ready."
-              break
-            fi
-            sleep 3
-          done
-          curl -sf http://localhost:8091/products > /dev/null
+          cd /tmp/toolshop
 
-          echo "Waiting for UI on http://localhost:4200 ..."
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:4200 > /dev/null; then
-              echo "UI is ready."
+          echo "Waiting for MariaDB ..."
+          for i in $(seq 1 90); do
+            if docker compose -f docker-compose.prod.yml exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent; then
+              echo "MariaDB is ready."
               break
             fi
-            sleep 3
+            sleep 2
           done
-          curl -sf http://localhost:4200 > /dev/null
+
+          if ! docker compose -f docker-compose.prod.yml exec -T mariadb mysqladmin ping -h localhost -u root -proot --silent; then
+            echo "MariaDB did not become ready."
+            docker compose -f docker-compose.prod.yml ps -a
+            docker compose -f docker-compose.prod.yml logs --tail=150 mariadb
+            exit 1
+          fi
+
+          docker compose -f docker-compose.prod.yml exec -T laravel-api php artisan migrate:fresh --seed
+
+      - name: Wait for Toolshop API and UI
+        env:
+          SPRINT: sprint5
+        run: |
+          cd /tmp/toolshop
+
+          wait_for_url() {
+            local name="$1"
+            local url="$2"
+
+            echo "Waiting for ${name} at ${url} ..."
+            for i in $(seq 1 180); do
+              if curl -fsS "${url}" > /dev/null; then
+                echo "${name} is ready."
+                return 0
+              fi
+
+              if [ "$((i % 30))" -eq 0 ]; then
+                echo "${name} still unavailable after $((i * 2)) seconds."
+                docker compose -f docker-compose.prod.yml ps -a
+              fi
+              sleep 2
+            done
+
+            echo "${name} did not become ready within 6 minutes."
+            docker compose -f docker-compose.prod.yml ps -a
+            docker compose -f docker-compose.prod.yml logs --tail=150
+            return 1
+          }
+
+          wait_for_url "Toolshop API" "http://localhost:8091/products"
+          wait_for_url "Toolshop UI" "http://localhost:4200"
 
       - name: Generate invoice PDFs in Toolshop container
         env:
